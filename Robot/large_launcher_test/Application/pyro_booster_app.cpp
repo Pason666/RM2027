@@ -79,7 +79,7 @@ static void deps_init()
     // --- 拨弹盘: 位置环 + 速度环 (DM4310) ---
     // 提高P和输出限幅，加快响应速度
     tri_deps_ptr->pid_deps.trigger_pos_pid =
-        new pyro::pid_t(20.0f, 0.0f, 0.0f, 1.0f, 10.0f);
+        new pyro::pid_t(20.0f, 0.0f, 0.0f, 1.0f, 6.0f);
     tri_deps_ptr->pid_deps.trigger_spd_pid =
         new pyro::pid_t(0.6f, 0.0f, 0.0f, 1.5f, 8.0f);
 

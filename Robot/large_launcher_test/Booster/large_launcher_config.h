@@ -32,6 +32,9 @@ constexpr float INITIAL_FRIC_SPEED_MPS = 15.6f;
 /// 弹速闭环开关 (true=启用, false=禁用)
 constexpr bool BULLET_SPEED_LOOP_ENABLE = false;
 
+/// 摩擦轮速度检测开关 (true=检测摩擦轮速度是否达标, false=跳过检测直接进入ready)
+constexpr bool FRIC_SPEED_CHECK_ENABLE = false;
+
 // ========== 拨弹盘参数 (DM4310) ==========
 /// 拨弹盘编码器偏移 (根据实际机械结构调整)
 constexpr float TRIGGER_OFFSET = 0.1f;
@@ -59,7 +62,10 @@ constexpr float CALI_REVERSE_RADPS = -3.0f;
 constexpr float CALI_FORWARD_ANGLE = 0.0f;
 
 /// 校准完成后正转偏移量 (rad) - 避免零点在堵转位置
-constexpr float HOMING_FORWARD_OFFSET = 0.9f;
+constexpr float HOMING_FORWARD_OFFSET = 0.4f;
+
+/// 反转超时时间 (ms) - 防止永远卡在反转阶段
+constexpr uint32_t HOMING_REVERSE_TIMEOUT_MS = 3000;
 
 /// 堵转检测速度误差阈值 (70%)
 constexpr float CALI_BLOCK_THRESHOLD = 0.7f;

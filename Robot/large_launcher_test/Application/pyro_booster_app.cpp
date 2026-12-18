@@ -22,13 +22,6 @@ static TaskHandle_t booster_task_handle   = nullptr;
 static tri_booster_t *tri_booster_ptr         = nullptr;
 static tri_booster_cmd_t *tri_booster_cmd_ptr = nullptr;
 static tri_deps_t *tri_deps_ptr               = nullptr;
-powermeter_drv_t *power_meter;
-powermeter_data power_data;
-
-// 拨弹盘转速监视
-extern "C" {
-    float g_trigger_speed = 0.0f;  // 拨弹盘当前转速 (rad/s)
-}
 
 // 裁判系统数据 (全局可见用于调试)
 referee_data_t referee_data;
@@ -42,8 +35,6 @@ float last_bullet_speed = 0.0f;  // 上一次的弹速值，用于检测更新
 // ========== 函数声明 ==========
 static void booster_dr16_cmd(uint32_t notify_val);
 static void booster_vt03_cmd(uint32_t notify_val);
-
-// ========== 函数声明 ==========
 static void deps_init();
 
 // ========== 依赖初始化 (电机 + PID) ==========
@@ -59,9 +50,9 @@ static void deps_init()
     tri_deps_ptr->motor_deps.fric_wheels[2] =
         new dji_m3508_motor_drv_t(dji_motor_tx_frame_t::id_3, can_hub_t::can1);
 
-    // ==================== CAN1: 拨弹盘 DM4310 ====================
+    // ==================== CAN2: 拨弹盘 DM4310 ====================
     tri_deps_ptr->motor_deps.trigger_wheel =
-        new dm_motor_drv_t(0x15, 0x16, can_hub_t::can1);
+        new dm_motor_drv_t(0x15, 0x16, can_hub_t::can2);
 
     tri_deps_ptr->motor_deps.trigger_wheel->set_position_range(-PI, PI);
     tri_deps_ptr->motor_deps.trigger_wheel->set_rotate_range(-20.0f, 20.0f);
@@ -79,20 +70,9 @@ static void deps_init()
     // --- 拨弹盘: 位置环 + 速度环 (DM4310) ---
     // 提高P和输出限幅，加快响应速度
     tri_deps_ptr->pid_deps.trigger_pos_pid =
-        new pyro::pid_t(20.0f, 0.0f, 0.0f, 1.0f, 6.0f);
+        new pyro::pid_t(8.0f, 0.0f, 0.0f, 2.0f, 12.0f);
     tri_deps_ptr->pid_deps.trigger_spd_pid =
-        new pyro::pid_t(0.6f, 0.0f, 0.0f, 1.5f, 8.0f);
-
-    // ==================== 功率计初始化 ====================
-    static bool power_meter_initialized = false;
-    if (!power_meter_initialized)
-    {
-        power_meter = new pyro::powermeter_drv_t(0x212, pyro::can_hub_t::can1);
-        status_t init_result = power_meter->init();
-
-        // 只有成功时才标记为已初始化
-        power_meter_initialized = (init_result == PYRO_OK);
-    }
+        new pyro::pid_t(0.6f, 0.0f, 0.0f, 1.5f, 7.0f);
 }
 
 // =========================================================
@@ -211,9 +191,6 @@ void booster_thread(void *argument)
 
         tri_booster_ptr->set_command(*tri_booster_cmd_ptr);
 
-        // 更新功率计数据
-        power_meter->get_data(power_data);
-
         // 更新裁判系统数据
         auto *referee = referee_drv_t::get_instance();
         if (referee && referee->is_online())
@@ -243,9 +220,6 @@ void booster_thread(void *argument)
                 last_bullet_speed = current_speed;
             }
         }
-
-        // 更新拨弹盘转速监视
-        g_trigger_speed = tri_booster_ptr->get_ctx().data.current_trig_radps;
 
         vTaskDelay(1);
     }

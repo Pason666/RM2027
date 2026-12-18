@@ -21,6 +21,7 @@ target_sources(large_launcher_test
         # === Application ===
         Application/pyro_booster_app.cpp
         Application/pyro_cybergear_app.cpp
+        Application/pyro_gimbal_app.cpp
 
         # === Booster 模块 (三摩擦轮 + 拨弹盘) ===
         Booster/pyro_large_launcher.cpp
@@ -32,6 +33,9 @@ target_sources(large_launcher_test
         Booster/fsm/pyro_busy_state.cpp
         Booster/fsm/pyro_stall_state.cpp
 
+        # === Gimbal 模块 (Pitch + Yaw 双轴云台) ===
+        Gimbal/pyro_gimbal.cpp
+
         # === 顶层入口 ===
         pyro_mission_planer.cpp
         pyro_init_thread.cpp
@@ -41,6 +45,7 @@ target_sources(large_launcher_test
 target_include_directories(large_launcher_test
         PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/Booster
+        ${CMAKE_CURRENT_SOURCE_DIR}/Gimbal
         ${CMAKE_CURRENT_SOURCE_DIR}/Application
         ${CMAKE_CURRENT_SOURCE_DIR}
 )

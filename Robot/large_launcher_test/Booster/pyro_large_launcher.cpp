@@ -8,6 +8,16 @@
 #include <cmath>
 #include <algorithm>
 
+// 全局探针变量：用于调试和监测拨弹盘
+    float g_trigger_position = 0.0f;     // 拨弹盘当前位置 (rad)
+    float g_trigger_velocity = 0.0f;     // 拨弹盘当前速度 (rad/s)
+    float g_trigger_target_pos = 0.0f;   // 拨弹盘目标位置 (rad)
+    float g_trigger_target_vel = 0.0f;   // 拨弹盘目标速度 (rad/s)
+    float g_trigger_torque = 0.0f;       // 拨弹盘输出力矩 (Nm)
+    float g_trigger_current = 0.0f;      // 拨弹盘电流 (A)
+    float g_error = 0.0f;
+    uint32_t g_fsm_state = 0;            // 状态机状态编码
+
 namespace pyro
 {
 
@@ -96,6 +106,13 @@ void tri_booster_t::_update_feedback()
     _ctx.data.current_trig_torque = _ctx.motor.trigger_wheel->get_current_torque();
     _ctx.data.current_trig_rad = _ctx.motor.trigger_wheel->get_current_position();
     _ctx.data.trigger_located = _is_trigger_located(_ctx.data.current_trig_rad);
+
+    // 更新全局探针变量
+    g_trigger_position = _ctx.data.current_trig_rad;
+    g_trigger_velocity = _ctx.data.current_trig_radps;
+    g_trigger_target_pos = _ctx.data.target_trig_rad;
+    g_trigger_target_vel = _ctx.data.target_trig_radps;
+    g_trigger_torque = _ctx.data.current_trig_torque;
 }
 
 void tri_booster_t::_fsm_execute()
@@ -259,14 +276,26 @@ void tri_booster_t::_trigger_position_control()
 {
     float error = _ctx.data.target_trig_rad - _ctx.data.current_trig_rad;
     error       = _normalize_angle(error);
+    g_error     = error;
 
-    // 位置环 → 速度环（完全仿照 Launcher_test，无前馈）
+    // 位置环 → 速度环
     _ctx.data.target_trig_radps = _ctx.pid.trigger_pos_pid->calculate(error, 0.0f);
 
-    // 速度环 → 扭矩
+    // 前馈补偿
+    float ff_torque                        = 0.0f;
+    constexpr float TRIG_FF_SPEED_DEADBAND = 0.5f;
+    constexpr float TRIG_FF_TORQUE         = 0.505f;
+
+    if (_ctx.data.target_trig_radps * TRIGGER_FEED_DIR >
+        TRIG_FF_SPEED_DEADBAND)
+    {
+        ff_torque = TRIGGER_FEED_DIR * TRIG_FF_TORQUE;
+    }
+
+    // 速度环 → 扭矩（带前馈）
     _ctx.data.out_trig_torque =
         _ctx.pid.trigger_spd_pid->calculate(_ctx.data.target_trig_radps,
-                                            _ctx.data.current_trig_radps);
+                                            _ctx.data.current_trig_radps) + ff_torque;
 
     _ctx.data.out_trig_torque = std::clamp(_ctx.data.out_trig_torque, -7.0f, 7.0f);
 }

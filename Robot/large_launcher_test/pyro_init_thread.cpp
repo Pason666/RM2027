@@ -6,9 +6,6 @@
 #include "pyro_dwt_drv.h"
 #include "pyro_ins.h"
 
-// 发射机构测试应用
-extern "C" void large_launcher_init(void *argument);
-
 // JCOM任务
 extern "C" void pyro_jcom_task(void *arg);
 
@@ -79,9 +76,6 @@ extern "C"
         xTaskCreate(pyro_jcom_task, "jcom", 512, nullptr,
                     configMAX_PRIORITIES - 2, nullptr);
 #endif
-
-        // 启动发射机构测试
-        large_launcher_init(nullptr);
 
         vTaskDelete(nullptr);
     }

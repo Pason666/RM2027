@@ -1,0 +1,59 @@
+{
+  "elf": "build/PYRo_Robot.elf",
+  "backend": "auto",
+  "sampleRate": 1000,
+  "bufferSeconds": 60,
+  "timebase": 0.01,
+  "trigger": {
+    "enabled": true,
+    "channelId": "ch_mxd5tzpr_fkepd",
+    "edge": "rising",
+    "level": 0,
+    "mode": "auto"
+  },
+  "structs": [],
+  "channels": [
+    {
+      "id": "ch_mxd5tzpr_fkepd",
+      "name": "g_error",
+      "expression": "g_error",
+      "address": 536935960,
+      "type": "f32",
+      "size": 4,
+      "color": "#fbbf24",
+      "unit": "",
+      "visible": false,
+      "gain": 0,
+      "offset": 0,
+      "autoScale": true
+    },
+    {
+      "id": "ch_mxd5wvjl_dnl6w",
+      "name": "g_trigger_target_vel",
+      "expression": "g_trigger_target_vel",
+      "address": 536935952,
+      "type": "f32",
+      "size": 4,
+      "color": "#fbbf24",
+      "unit": "",
+      "visible": false,
+      "gain": 0,
+      "offset": 0,
+      "autoScale": true
+    },
+    {
+      "id": "ch_mxd69vpw_62e4g",
+      "name": "g_fsm_state",
+      "expression": "g_fsm_state",
+      "address": 536935964,
+      "type": "u32",
+      "size": 4,
+      "color": "#f472b6",
+      "unit": "",
+      "visible": true,
+      "gain": 0,
+      "offset": 0,
+      "autoScale": true
+    }
+  ]
+}

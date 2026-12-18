@@ -3,10 +3,14 @@
 #include "pyro_large_launcher.h"
 #include "large_launcher_config.h"
 
+extern uint32_t g_fsm_state;
+
 namespace pyro
 {
 void tri_booster_t::fsm_active_t::state_ready_t::enter(owner *owner)
 {
+    g_fsm_state = 3;  // READY
+
     // 不同步fire_count，由interim的enter负责
     owner->_ctx.data.fric_err = false;
     owner->_ctx.data.ready_state_flag = true;
@@ -79,14 +83,19 @@ void tri_booster_t::fsm_active_t::state_ready_t::execute(owner *owner)
     }
 
     bool fric_unready = false;
-    for (int i = 0; i < 3; i++)
+    if (FRIC_SPEED_CHECK_ENABLE)
     {
-        if (abs(owner->_ctx.data.current_fric_mps[i] - owner->_ctx.data.target_fric_mps[i]) > 1.0f)
+        // 检测三个摩擦轮是否未达标
+        for (int i = 0; i < 3; i++)
         {
-            fric_unready = true;
-            break;
+            if (abs(owner->_ctx.data.current_fric_mps[i] - owner->_ctx.data.target_fric_mps[i]) > 1.0f)
+            {
+                fric_unready = true;
+                break;
+            }
         }
     }
+    // 如果不检测速度，fric_unready 保持 false，不会切换回 interim 状态
     if (fric_unready)
     {
         if (_fric_unready_start_time == 0.0f)
@@ -103,8 +112,8 @@ void tri_booster_t::fsm_active_t::state_ready_t::execute(owner *owner)
         _fric_unready_start_time = 0.0f;
     }
 
-    // 拨弹盘发零力矩
-    owner->_ctx.data.out_trig_torque = 0.0f;
+    // 拨弹盘位置控制，保持当前位置不被手动推动
+    owner->_trigger_position_control();
     owner->_send_trigger_command();
 }
 

@@ -1,11 +1,15 @@
 #include "pyro_large_launcher.h"
 #include "pyro_dwt_drv.h"
 
+extern uint32_t g_fsm_state;
+
 namespace pyro
 {
 
 void tri_booster_t::fsm_active_t::state_busy_t::enter(owner *owner)
 {
+    g_fsm_state = 4;  // BUSY
+
     _start_time_ms = dwt_drv_t::get_timeline_ms();
 }
 

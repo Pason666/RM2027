@@ -24,6 +24,9 @@
 
 using namespace pyro;
 
+// ========== 任务通知事件位 ==========
+constexpr uint32_t EVENT_BIT_LOCK_TOGGLE = (1 << 0);
+
 // ========== 全局句柄 ==========
 static TaskHandle_t  gimbal_task_handle = nullptr;
 static gimbal_t     *gimbal_ptr         = nullptr;
@@ -67,6 +70,16 @@ static void deps_init()
     static_cast<dm_motor_drv_t *>(gimbal_deps_ptr->motor_deps.yaw)
         ->set_torque_range(-10.0f, 10.0f);
 
+    // 锁紧电机: DM4310, CAN2 (MIT 协议)
+    gimbal_deps_ptr->motor_deps.lock =
+        new dm_motor_drv_t(0x13, 0x23, can_hub_t::can2);
+    static_cast<dm_motor_drv_t *>(gimbal_deps_ptr->motor_deps.lock)
+        ->set_position_range(-PI, PI);
+    static_cast<dm_motor_drv_t *>(gimbal_deps_ptr->motor_deps.lock)
+        ->set_rotate_range(-30.0f, 30.0f);
+    static_cast<dm_motor_drv_t *>(gimbal_deps_ptr->motor_deps.lock)
+        ->set_torque_range(-10.0f, 10.0f);
+
     // ==================== PID 分配 ====================
 
     // --- Pitch轴: 位置环 + 速度环 (DM4310) ---
@@ -80,6 +93,12 @@ static void deps_init()
         new pid_t(20.0f, 0.08f, 0.8f, 0.8f, 20.0f);
     gimbal_deps_ptr->pid_deps.yaw_spd_pid =
         new pid_t(1.2f, 0.0f, 0.0001f, 0.5f, 7.0f);
+
+    // --- 锁紧电机: 位置环 + 速度环 (DM4310) ---
+    gimbal_deps_ptr->pid_deps.lock_pos_pid =
+        new pid_t(5.0f, 0.0f, 0.0f, 0.0f, 10.0f);
+    gimbal_deps_ptr->pid_deps.lock_spd_pid =
+        new pid_t(0.8f, 0.0f, 0.0f, 0.0f, 7.0f);
 }
 
 // =========================================================
@@ -114,6 +133,7 @@ void gimbal_thread(void *argument)
             gimbal_cmd_ptr->mode = cmd_base_t::mode_t::PASSIVE;
             gimbal_cmd_ptr->pitch_rate = 0.0f;
             gimbal_cmd_ptr->yaw_rate = 0.0f;
+            gimbal_cmd_ptr->lock_toggle = false;
             gimbal_ptr->set_command(*gimbal_cmd_ptr);
             continue;
         }
@@ -132,6 +152,9 @@ void gimbal_thread(void *argument)
         {
             sw_r = rc.switches.right.current_pos;
         }
+
+        // ---- 锁紧电机切换: 检测右拨杆从中到下的切换事件 ----
+        gimbal_cmd_ptr->lock_toggle = (notify_val & EVENT_BIT_LOCK_TOGGLE) != 0;
 
         // ---- 右开关: 模式切换 ----
         if (sw_pos_t::UP == sw_r)
@@ -166,15 +189,21 @@ void gimbal_init(void *argument)
 
     deps_init();
     gimbal_ptr->configure(*gimbal_deps_ptr);
-    
+
 
     // 创建遥控器命令处理线程
     xTaskCreate(gimbal_thread, "gimbal_thread", 512,
                 nullptr, configMAX_PRIORITIES - 1,
                 &gimbal_task_handle);
 
+    auto &vrc = rc_drv_t::read();
+
+    // ---- 右拨杆订阅: 从中到下切换锁紧电机位置 ----
+    sw_broker::subscribe(&vrc.switches.right, sw_event_t::MID_TO_DOWN,
+                         gimbal_task_handle, EVENT_BIT_LOCK_TOGGLE);
+
     gimbal_ptr->start();
-    
+
     vTaskDelete(nullptr);
 }
 

@@ -6,7 +6,6 @@
 #include <cmath>
 
 // 全局探针变量：用于调试和监测
-extern "C" {
     float g_pitch_position = 0.0f;      // Pitch轴当前位置 (rad)
     float g_pitch_velocity = 0.0f;      // Pitch轴当前速度 (rad/s)
     float g_pitch_target = 0.0f;        // Pitch轴目标位置 (rad)
@@ -16,7 +15,12 @@ extern "C" {
     float g_yaw_velocity = 0.0f;        // Yaw轴当前速度 (rad/s)
     float g_yaw_target = 0.0f;          // Yaw轴目标位置 (rad)
     float g_yaw_torque = 0.0f;          // Yaw轴输出力矩 (Nm)
-}
+
+    float g_lock_position = 0.0f;       // 锁紧电机当前位置 (rad)
+    float g_lock_velocity = 0.0f;       // 锁紧电机当前速度 (rad/s)
+    float g_lock_target = 0.0f;         // 锁紧电机目标位置 (rad)
+    float g_lock_torque = 0.0f;         // 锁紧电机输出力矩 (Nm)
+    bool g_lock_state = false;          // 锁紧电机状态 (false=位置1, true=位置2)
 
 
 namespace pyro
@@ -60,6 +64,7 @@ void gimbal_t::_update_feedback()
     // 更新电机反馈
     _ctx.motor.pitch->update_feedback();
     _ctx.motor.yaw->update_feedback();
+    _ctx.motor.lock->update_feedback();
 
     // Pitch轴当前位置和角速度
     _ctx.data.current_pitch_radps = _ctx.motor.pitch->get_current_rotate();
@@ -68,6 +73,10 @@ void gimbal_t::_update_feedback()
     // Yaw轴当前位置和角速度
     _ctx.data.current_yaw_radps = _ctx.motor.yaw->get_current_rotate();
     _ctx.data.current_yaw_rad = _ctx.motor.yaw->get_current_position();
+
+    // 锁紧电机当前位置和角速度
+    _ctx.data.current_lock_radps = _ctx.motor.lock->get_current_rotate();
+    _ctx.data.current_lock_rad = _ctx.motor.lock->get_current_position();
 
     // 更新全局探针变量
     g_pitch_position = _ctx.data.current_pitch_rad;
@@ -79,6 +88,12 @@ void gimbal_t::_update_feedback()
     g_yaw_velocity = _ctx.data.current_yaw_radps;
     g_yaw_target = _ctx.data.target_yaw_rad;
     g_yaw_torque = _ctx.data.out_yaw_torque;
+
+    g_lock_position = _ctx.data.current_lock_rad;
+    g_lock_velocity = _ctx.data.current_lock_radps;
+    g_lock_target = _ctx.data.target_lock_rad;
+    g_lock_torque = _ctx.data.out_lock_torque;
+    g_lock_state = _ctx.data.lock_state;
 }
 
 // =========================================================
@@ -121,6 +136,21 @@ void gimbal_t::_gimbal_control()
     _ctx.data.out_yaw_torque =
         _ctx.pid.yaw_spd_pid->calculate(_ctx.data.target_yaw_radps,
                                          _ctx.data.current_yaw_radps);
+
+    // --- 锁紧电机: 检测切换命令 → 位置环 → 速度环 ---
+    if (_ctx.cmd->lock_toggle)
+    {
+        _ctx.data.lock_state = !_ctx.data.lock_state;
+        _ctx.data.target_lock_rad = _ctx.data.lock_state ? LOCK_POSITION_2 : LOCK_POSITION_1;
+        _ctx.cmd->lock_toggle = false;  // 清除切换标志，避免重复触发
+    }
+
+    _ctx.data.target_lock_radps =
+        _ctx.pid.lock_pos_pid->calculate(_ctx.data.target_lock_rad,
+                                          _ctx.data.current_lock_rad);
+    _ctx.data.out_lock_torque =
+        _ctx.pid.lock_spd_pid->calculate(_ctx.data.target_lock_radps,
+                                          _ctx.data.current_lock_radps);
 }
 
 // =========================================================
@@ -130,6 +160,7 @@ void gimbal_t::_send_motor_command() const
 {
     _ctx.motor.pitch->send_torque(_ctx.data.out_pitch_torque);
     _ctx.motor.yaw->send_torque(_ctx.data.out_yaw_torque);
+    _ctx.motor.lock->send_torque(_ctx.data.out_lock_torque);
 }
 
 // =========================================================
@@ -157,10 +188,13 @@ void gimbal_t::state_passive_t::enter(owner *o)
     o->_ctx.pid.pitch_spd_pid->clear();
     o->_ctx.pid.yaw_pos_pid->clear();
     o->_ctx.pid.yaw_spd_pid->clear();
+    o->_ctx.pid.lock_pos_pid->clear();
+    o->_ctx.pid.lock_spd_pid->clear();
 
     // 使能电机（达妙电机需要使能才能收到反馈）
     o->_ctx.motor.pitch->disable();
     o->_ctx.motor.yaw->disable();
+    o->_ctx.motor.lock->disable();
 }
 
 void gimbal_t::state_passive_t::execute(owner *o)
@@ -168,6 +202,7 @@ void gimbal_t::state_passive_t::execute(owner *o)
     // PASSIVE状态: 保持使能，输出零力矩
     o->_ctx.data.out_pitch_torque = 0.0f;
     o->_ctx.data.out_yaw_torque = 0.0f;
+    o->_ctx.data.out_lock_torque = 0.0f;
     o->_send_motor_command();
 }
 
@@ -185,15 +220,19 @@ void gimbal_t::state_active_t::enter(owner *o)
     // 进入ACTIVE: 初始化目标位置为当前位置
     o->_ctx.data.target_pitch_rad = o->_ctx.data.current_pitch_rad;
     o->_ctx.data.target_yaw_rad = o->_ctx.data.current_yaw_rad;
+    o->_ctx.data.target_lock_rad = o->_ctx.data.current_lock_rad;
 
     // 清除PID积分
     o->_ctx.pid.pitch_pos_pid->clear();
     o->_ctx.pid.pitch_spd_pid->clear();
     o->_ctx.pid.yaw_pos_pid->clear();
     o->_ctx.pid.yaw_spd_pid->clear();
+    o->_ctx.pid.lock_pos_pid->clear();
+    o->_ctx.pid.lock_spd_pid->clear();
 
     o->_ctx.motor.pitch->enable();
     o->_ctx.motor.yaw->enable();
+    o->_ctx.motor.lock->enable();
 }
 
 void gimbal_t::state_active_t::execute(owner *o)
@@ -210,6 +249,8 @@ void gimbal_t::state_active_t::exit(owner *o)
     o->_ctx.pid.pitch_spd_pid->clear();
     o->_ctx.pid.yaw_pos_pid->clear();
     o->_ctx.pid.yaw_spd_pid->clear();
+    o->_ctx.pid.lock_pos_pid->clear();
+    o->_ctx.pid.lock_spd_pid->clear();
 }
 
 } // namespace pyro

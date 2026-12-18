@@ -15,8 +15,9 @@ struct gimbal_cmd_t final : public cmd_base_t
 {
     float pitch_rate;  // Pitch轴目标角速度 rad/s (来自遥控器摇杆Y)
     float yaw_rate;    // Yaw轴目标角速度 rad/s (来自遥控器摇杆X)
+    bool lock_toggle;  // 锁紧电机位置切换标志
 
-    gimbal_cmd_t() : pitch_rate(0), yaw_rate(0) {}
+    gimbal_cmd_t() : pitch_rate(0), yaw_rate(0), lock_toggle(false) {}
 };
 
 // =========================================================
@@ -28,6 +29,7 @@ struct gimbal_deps_t
     {
         motor_base_t *pitch{nullptr};  // Pitch轴 DM4310 (CAN2)
         motor_base_t *yaw{nullptr};    // Yaw轴 DM4310 (CAN2)
+        motor_base_t *lock{nullptr};   // 锁紧电机 DM4310 (CAN2)
     };
 
     struct pid_deps_t
@@ -39,6 +41,10 @@ struct gimbal_deps_t
         // Yaw轴: 位置环 + 速度环
         pid_t *yaw_pos_pid{nullptr};
         pid_t *yaw_spd_pid{nullptr};
+
+        // 锁紧电机: 位置环 + 速度环
+        pid_t *lock_pos_pid{nullptr};
+        pid_t *lock_spd_pid{nullptr};
     };
 
     motor_deps_t motor_deps{};
@@ -63,6 +69,14 @@ struct gimbal_data_ctx_t
     float target_yaw_rad{0};
     float target_yaw_radps{0};
     float out_yaw_torque{0};
+
+    // --- 锁紧电机 ---
+    float current_lock_rad{0};
+    float current_lock_radps{0};
+    float target_lock_rad{0};
+    float target_lock_radps{0};
+    float out_lock_torque{0};
+    bool lock_state{false};  // false=位置1, true=位置2
 };
 
 // =========================================================

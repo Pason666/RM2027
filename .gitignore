@@ -26,6 +26,7 @@ JLinkSetting.ini
 *.uvguix.*
 
 build/
+.claude/
 /cmake-build-debug-stm32
 .cache/
 .idea

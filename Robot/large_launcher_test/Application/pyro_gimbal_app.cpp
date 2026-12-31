@@ -33,6 +33,9 @@ static gimbal_t     *gimbal_ptr         = nullptr;
 static gimbal_cmd_t *gimbal_cmd_ptr     = nullptr;
 static gimbal_deps_t *gimbal_deps_ptr   = nullptr;
 
+// ========== 拨轮状态记录 ==========
+static float prev_wheel_value = 0.0f;
+
 // ========== 函数声明 ==========
 static void deps_init();
 
@@ -153,8 +156,18 @@ void gimbal_thread(void *argument)
             sw_r = rc.switches.right.current_pos;
         }
 
-        // ---- 锁紧电机切换: 检测右拨杆从中到下的切换事件 ----
-        gimbal_cmd_ptr->lock_toggle = (notify_val & EVENT_BIT_LOCK_TOGGLE) != 0;
+        // ---- 锁紧电机切换: 检测拨轮从0增大超过0.5 ----
+        float current_wheel_value = rc.axes.wheel;
+        bool wheel_triggered = false;
+
+        // 检测拨轮从0附近增大超过0.5的边缘
+        if (prev_wheel_value <= 0.5f && current_wheel_value > 0.5f)
+        {
+            wheel_triggered = true;
+        }
+
+        prev_wheel_value = current_wheel_value;
+        gimbal_cmd_ptr->lock_toggle = wheel_triggered;
 
         // ---- 右开关: 模式切换 ----
         if (sw_pos_t::UP == sw_r)
@@ -195,12 +208,6 @@ void gimbal_init(void *argument)
     xTaskCreate(gimbal_thread, "gimbal_thread", 512,
                 nullptr, configMAX_PRIORITIES - 1,
                 &gimbal_task_handle);
-
-    auto &vrc = rc_drv_t::read();
-
-    // ---- 右拨杆订阅: 从中到下切换锁紧电机位置 ----
-    sw_broker::subscribe(&vrc.switches.right, sw_event_t::MID_TO_DOWN,
-                         gimbal_task_handle, EVENT_BIT_LOCK_TOGGLE);
 
     gimbal_ptr->start();
 

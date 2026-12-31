@@ -4,8 +4,8 @@
  *
  * 遥控器操作:
  *   SW_R UP    → PASSIVE (云台失能)
- *   SW_R MID   → ACTIVE  (云台使能)
- *   SW_R DOWN  → ACTIVE  (云台使能)
+ *   SW_R MID   → ACTIVE  (手动模式)
+ *   SW_R DOWN  → ACTIVE  (自瞄模式)
  *
  *   右摇杆Y → Pitch 角速度控制
  *   右摇杆X → Yaw 角速度控制
@@ -21,6 +21,7 @@
 #include "pyro_dr16_rc_drv.h"
 #include "pyro_vt03_rc_drv.h"
 #include "pyro_rc_base_drv.h"
+#include "pyro_autoaim_drv.h"
 
 using namespace pyro;
 
@@ -175,10 +176,41 @@ void gimbal_thread(void *argument)
             gimbal_cmd_ptr->mode = cmd_base_t::mode_t::PASSIVE;
             gimbal_cmd_ptr->pitch_rate = 0.0f;
             gimbal_cmd_ptr->yaw_rate = 0.0f;
+            gimbal_cmd_ptr->autoaim_mode = false;
         }
-        else // SW_R MID 或 DOWN → 使能云台
+        else if (sw_pos_t::DOWN == sw_r)
+        {
+            // SW_R DOWN → 自瞄模式
+            gimbal_cmd_ptr->mode = cmd_base_t::mode_t::ACTIVE;
+            gimbal_cmd_ptr->autoaim_mode = true;
+
+            // 检查视觉是否在线
+            if (pyro::autoaim_drv_t::get_instance().check_online())
+            {
+                // 获取 PC 下发的目标角度
+                const auto &rx_data = pyro::autoaim_drv_t::get_instance().get_target_data();
+                gimbal_cmd_ptr->target_yaw_imu = rx_data.shoot_yaw;
+                gimbal_cmd_ptr->target_pitch_imu = -rx_data.shoot_pitch; // 注意符号
+
+                // 自瞄模式下仍然允许微调
+                gimbal_cmd_ptr->pitch_rate =
+                    -rcdata_filter(rc.axes.ry) * GIMBAL_PITCH_RATE_SCALE * 0.3f;
+                gimbal_cmd_ptr->yaw_rate =
+                    -rcdata_filter(rc.axes.rx) * GIMBAL_YAW_RATE_SCALE * 0.3f;
+            }
+            else
+            {
+                // 视觉离线，降级为手动控制
+                gimbal_cmd_ptr->pitch_rate =
+                    -rcdata_filter(rc.axes.ry) * GIMBAL_PITCH_RATE_SCALE;
+                gimbal_cmd_ptr->yaw_rate =
+                    -rcdata_filter(rc.axes.rx) * GIMBAL_YAW_RATE_SCALE;
+            }
+        }
+        else // SW_R MID → 手动模式
         {
             gimbal_cmd_ptr->mode = cmd_base_t::mode_t::ACTIVE;
+            gimbal_cmd_ptr->autoaim_mode = false;
 
             // 右摇杆Y → Pitch 角速度
             gimbal_cmd_ptr->pitch_rate =

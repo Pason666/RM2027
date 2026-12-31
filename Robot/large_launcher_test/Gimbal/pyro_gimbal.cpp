@@ -1,6 +1,7 @@
 #include "pyro_gimbal.h"
 #include "gimbal_config.h"
 #include "pyro_core_def.h"
+#include "pyro_ins.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include <cmath>
@@ -21,6 +22,13 @@
     float g_lock_target = 0.0f;         // 锁紧电机目标位置 (rad)
     float g_lock_torque = 0.0f;         // 锁紧电机输出力矩 (Nm)
     bool g_lock_state = false;          // 锁紧电机状态 (false=位置1, true=位置2)
+
+    // IMU 监视变量
+    float g_pitch_imu_rad = 0.0f;       // Pitch轴 IMU 角度 (rad)
+    float g_pitch_imu_radps = 0.0f;     // Pitch轴 IMU 角速度 (rad/s)
+    float g_yaw_imu_rad = 0.0f;         // Yaw轴 IMU 角度 (rad)
+    float g_yaw_imu_radps = 0.0f;       // Yaw轴 IMU 角速度 (rad/s)
+    float g_roll_imu_rad = 0.0f;        // Roll轴 IMU 角度 (rad)
 
 
 namespace pyro
@@ -78,6 +86,17 @@ void gimbal_t::_update_feedback()
     _ctx.data.current_lock_radps = _ctx.motor.lock->get_current_rotate();
     _ctx.data.current_lock_rad = _ctx.motor.lock->get_current_position();
 
+    // 读取 IMU 数据
+    if (ins_drv_t::get_instance())
+    {
+        ins_drv_t::get_instance()->get_rads_n(&_ctx.data.yaw_imu_rad,
+                                              &_ctx.data.pitch_imu_rad,
+                                              &_ctx.data.roll_imu_rad);
+        ins_drv_t::get_instance()->get_gyro_b(&_ctx.data.yaw_imu_radps,
+                                              &_ctx.data.pitch_imu_radps,
+                                              nullptr);
+    }
+
     // 更新全局探针变量
     g_pitch_position = _ctx.data.current_pitch_rad;
     g_pitch_velocity = _ctx.data.current_pitch_radps;
@@ -94,6 +113,13 @@ void gimbal_t::_update_feedback()
     g_lock_target = _ctx.data.target_lock_rad;
     g_lock_torque = _ctx.data.out_lock_torque;
     g_lock_state = _ctx.data.lock_state;
+
+    // 更新 IMU 全局监视变量
+    g_pitch_imu_rad = _ctx.data.pitch_imu_rad;
+    g_pitch_imu_radps = _ctx.data.pitch_imu_radps;
+    g_yaw_imu_rad = _ctx.data.yaw_imu_rad;
+    g_yaw_imu_radps = _ctx.data.yaw_imu_radps;
+    g_roll_imu_rad = _ctx.data.roll_imu_rad;
 }
 
 // =========================================================
@@ -105,37 +131,78 @@ void gimbal_t::_gimbal_control()
 {
     constexpr float CTRL_DT = 0.001f; // 1ms
 
-    // --- Pitch轴: 摇杆角速度 → 位置积分 → 限幅 → 位置环 → 速度环 ---
-    _ctx.data.target_pitch_rad += _ctx.cmd->pitch_rate * CTRL_DT;
+    // 判断是否为自瞄模式
+    if (_ctx.cmd->autoaim_mode)
+    {
+        // 自瞄模式：使用 PC 下发的 IMU 绝对角度作为目标
+        if (fabs(_ctx.cmd->target_pitch_imu) < PI && fabs(_ctx.cmd->target_yaw_imu) < PI)
+        {
+            // PC 数据有效，使用绝对角度控制
+            _ctx.data.target_pitch_rad = _ctx.cmd->target_pitch_imu;
+            _ctx.data.target_yaw_rad = _ctx.cmd->target_yaw_imu;
+        }
+        else
+        {
+            // PC 数据无效或离线，保持当前 IMU 角度
+            _ctx.data.target_pitch_rad = _ctx.data.pitch_imu_rad;
+            _ctx.data.target_yaw_rad = _ctx.data.yaw_imu_rad;
+        }
 
-    // 限制pitch目标位置在允许范围内
-    if (_ctx.data.target_pitch_rad < PITCH_MIN_LIMIT)
-        _ctx.data.target_pitch_rad = PITCH_MIN_LIMIT;
-    if (_ctx.data.target_pitch_rad > PITCH_MAX_LIMIT)
-        _ctx.data.target_pitch_rad = PITCH_MAX_LIMIT;
+        // 自瞄模式下基于 IMU 进行控制
+        // Pitch 控制（使用 IMU 反馈）
+        float pitch_error = _ctx.data.target_pitch_rad - _ctx.data.pitch_imu_rad;
+        _ctx.data.target_pitch_radps =
+            _ctx.pid.pitch_pos_pid->calculate(0.0f, pitch_error);
+        _ctx.data.out_pitch_torque =
+            _ctx.pid.pitch_spd_pid->calculate(_ctx.data.target_pitch_radps,
+                                              _ctx.data.pitch_imu_radps);
 
-    _ctx.data.target_pitch_radps =
-        _ctx.pid.pitch_pos_pid->calculate(_ctx.data.target_pitch_rad,
-                                           _ctx.data.current_pitch_rad);
-    _ctx.data.out_pitch_torque =
-        _ctx.pid.pitch_spd_pid->calculate(_ctx.data.target_pitch_radps,
-                                           _ctx.data.current_pitch_radps);
+        // Yaw 控制（使用 IMU 反馈）
+        float yaw_error = _ctx.data.target_yaw_rad - _ctx.data.yaw_imu_rad;
+        yaw_error = normalize_angle(yaw_error);
+        _ctx.data.target_yaw_radps =
+            _ctx.pid.yaw_pos_pid->calculate(0.0f, yaw_error);
+        _ctx.data.out_yaw_torque =
+            _ctx.pid.yaw_spd_pid->calculate(_ctx.data.target_yaw_radps,
+                                            _ctx.data.yaw_imu_radps);
+    }
+    else
+    {
+        // 手动模式：摇杆角速度 → 位置积分 → 基于 IMU 闭环
 
-    // --- Yaw轴: 摇杆角速度 → 位置积分 → 归一化 → 位置环 → 速度环 ---
-    _ctx.data.target_yaw_rad += _ctx.cmd->yaw_rate * CTRL_DT;
+        // --- Pitch轴: 摇杆角速度 → IMU 位置积分 → IMU 位置环 → IMU 速度环 ---
+        _ctx.data.target_pitch_rad += _ctx.cmd->pitch_rate * CTRL_DT;
 
-    // 将目标角度归一化到 [-PI, PI] 范围
-    _ctx.data.target_yaw_rad = normalize_angle(_ctx.data.target_yaw_rad);
+        // 限制pitch目标位置在允许范围内（基于 IMU 角度限制）
+        if (_ctx.data.target_pitch_rad < PITCH_MIN_IMU_RAD)
+            _ctx.data.target_pitch_rad = PITCH_MIN_IMU_RAD;
+        if (_ctx.data.target_pitch_rad > PITCH_MAX_IMU_RAD)
+            _ctx.data.target_pitch_rad = PITCH_MAX_IMU_RAD;
 
-    // 计算最短路径的角度误差
-    float yaw_error = _ctx.data.target_yaw_rad - _ctx.data.current_yaw_rad;
-    yaw_error = normalize_angle(yaw_error);
+        // 基于 IMU 反馈的串级控制
+        float pitch_error = _ctx.data.target_pitch_rad - _ctx.data.pitch_imu_rad;
+        _ctx.data.target_pitch_radps =
+            _ctx.pid.pitch_pos_pid->calculate(pitch_error, 0.0f);
+        _ctx.data.out_pitch_torque =
+            _ctx.pid.pitch_spd_pid->calculate(_ctx.data.target_pitch_radps,
+                                              _ctx.data.pitch_imu_radps);
 
-    _ctx.data.target_yaw_radps =
-        _ctx.pid.yaw_pos_pid->calculate(yaw_error, 0.0f);
-    _ctx.data.out_yaw_torque =
-        _ctx.pid.yaw_spd_pid->calculate(_ctx.data.target_yaw_radps,
-                                         _ctx.data.current_yaw_radps);
+        // --- Yaw轴: 摇杆角速度 → IMU 位置积分 → 归一化 → IMU 位置环 → IMU 速度环 ---
+        _ctx.data.target_yaw_rad += _ctx.cmd->yaw_rate * CTRL_DT;
+
+        // 将目标角度归一化到 [-PI, PI] 范围
+        _ctx.data.target_yaw_rad = normalize_angle(_ctx.data.target_yaw_rad);
+
+        // 计算最短路径的角度误差（基于 IMU）
+        float yaw_error = _ctx.data.target_yaw_rad - _ctx.data.yaw_imu_rad;
+        yaw_error = normalize_angle(yaw_error);
+
+        _ctx.data.target_yaw_radps =
+            _ctx.pid.yaw_pos_pid->calculate(yaw_error, 0.0f);
+        _ctx.data.out_yaw_torque =
+            _ctx.pid.yaw_spd_pid->calculate(_ctx.data.target_yaw_radps,
+                                            _ctx.data.yaw_imu_radps);
+    }
 
     // --- 锁紧电机: 检测切换命令 → 位置环 → 速度环 ---
     if (_ctx.cmd->lock_toggle)
@@ -217,9 +284,9 @@ void gimbal_t::state_passive_t::exit(owner *o)
 // =========================================================
 void gimbal_t::state_active_t::enter(owner *o)
 {
-    // 进入ACTIVE: 初始化目标位置为当前位置
-    o->_ctx.data.target_pitch_rad = o->_ctx.data.current_pitch_rad;
-    o->_ctx.data.target_yaw_rad = o->_ctx.data.current_yaw_rad;
+    // 进入ACTIVE: 初始化目标位置为当前 IMU 位置，避免上电大幅转动
+    o->_ctx.data.target_pitch_rad = o->_ctx.data.pitch_imu_rad;
+    o->_ctx.data.target_yaw_rad = o->_ctx.data.yaw_imu_rad;
     o->_ctx.data.target_lock_rad = o->_ctx.data.current_lock_rad;
 
     // 清除PID积分

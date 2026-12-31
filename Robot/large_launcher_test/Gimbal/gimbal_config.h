@@ -10,11 +10,18 @@ namespace pyro
 // 云台物理参数
 // =========================================================
 
-/// Pitch轴最小位置限制 (rad)
+/// Pitch轴最小位置限制 (rad) - 电机位置（已废弃，改用 IMU）
 constexpr float PITCH_MIN_LIMIT = -2.8f;
 
-/// Pitch轴最大位置限制 (rad)
+/// Pitch轴最大位置限制 (rad) - 电机位置（已废弃，改用 IMU）
 constexpr float PITCH_MAX_LIMIT = -1.8f;
+
+/// Pitch轴 IMU 最小角度限制 (rad) - 用于手动和自瞄模式
+/// 根据实际机械结构调整，防止云台碰撞或超出机械限位
+constexpr float PITCH_MIN_IMU_RAD = -0.6f;  
+
+/// Pitch轴 IMU 最大角度限制 (rad) - 用于手动和自瞄模式
+constexpr float PITCH_MAX_IMU_RAD = 0.4f;   
 
 // =========================================================
 // 云台控制参数

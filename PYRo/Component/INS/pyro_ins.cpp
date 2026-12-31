@@ -17,7 +17,7 @@ using namespace pyro;
 #define IMU_DIRECT_8 8
 
 #if ROBOT_ID == TEST_ROBOT_ID
-#define IMU_DIRECT IMU_DIRECT_8
+#define IMU_DIRECT IMU_DIRECT_1
 #elif ROBOT_ID == HERO_ID
 #define IMU_DIRECT IMU_DIRECT_4
 #elif ROBOT_ID == SUB_HERO_ID

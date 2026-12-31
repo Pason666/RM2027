@@ -34,10 +34,10 @@
 
 // Calibration values for different IDs
 #if ROBOT_ID == TEST_ROBOT_ID
-#define GxOFFSET 0.00354574085f
-#define GyOFFSET -0.00186899537f
-#define GzOFFSET -0.00250086933f
-#define gNORM 9.79719925f
+#define GxOFFSET 0.00144520064f
+#define GyOFFSET 0.0054428475f
+#define GzOFFSET -0.00127174368f
+#define gNORM 9.76758957f
 #elif ROBOT_ID == HERO_ID
 #define GxOFFSET 0.00315992557f
 #define GyOFFSET (-0.00562873948f)

@@ -8,6 +8,7 @@ extern "C"
     extern void pyro_init_thread(void *argument);
     extern void large_launcher_init(void *argument);
     extern void gimbal_init(void *argument);
+    extern void launcher_autoaim_init(void *argument);
 
     void start_mission_planer_task(void const *argument)
     {
@@ -25,6 +26,10 @@ extern "C"
         // 启动云台（创建异步任务，增加栈空间）
         xTaskCreate(gimbal_init, "gimbal_init", 1024, nullptr,
                     configMAX_PRIORITIES - 3, nullptr);
+
+        // 3. 启动自瞄通信
+        xTaskCreate(launcher_autoaim_init, "launcher_autoaim_init", 512, nullptr,
+                    configMAX_PRIORITIES - 4, nullptr);
 
         vTaskDelete(nullptr);
     }

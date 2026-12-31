@@ -17,7 +17,13 @@ struct gimbal_cmd_t final : public cmd_base_t
     float yaw_rate;    // Yaw轴目标角速度 rad/s (来自遥控器摇杆X)
     bool lock_toggle;  // 锁紧电机位置切换标志
 
-    gimbal_cmd_t() : pitch_rate(0), yaw_rate(0), lock_toggle(false) {}
+    // 自瞄模式相关
+    bool autoaim_mode;      // 自瞄模式标志
+    float target_pitch_imu; // 自瞄目标pitch (IMU绝对角度)
+    float target_yaw_imu;   // 自瞄目标yaw (IMU绝对角度)
+
+    gimbal_cmd_t() : pitch_rate(0), yaw_rate(0), lock_toggle(false),
+                     autoaim_mode(false), target_pitch_imu(0), target_yaw_imu(0) {}
 };
 
 // =========================================================
@@ -77,6 +83,13 @@ struct gimbal_data_ctx_t
     float target_lock_radps{0};
     float out_lock_torque{0};
     bool lock_state{false};  // false=位置1, true=位置2
+
+    // --- IMU数据 ---
+    float pitch_imu_rad{0};
+    float pitch_imu_radps{0};
+    float yaw_imu_rad{0};
+    float yaw_imu_radps{0};
+    float roll_imu_rad{0};
 };
 
 // =========================================================

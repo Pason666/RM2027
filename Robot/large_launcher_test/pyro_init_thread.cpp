@@ -66,6 +66,12 @@ extern "C"
         referee_drv_t::get_instance()->init();
 #endif
 
+#ifdef AUTOAIM_UART
+        AUTOAIM_UART.reset(115200, UART_WORDLENGTH_8B, UART_STOPBITS_1,
+                           UART_PARITY_NONE);
+        AUTOAIM_UART.enable_rx_dma();
+#endif
+
 #ifdef JCOM_DEBUG_PORT
         // 初始化JCOM调试串口
         JCOM_DEBUG_PORT.reset(921600, UART_WORDLENGTH_8B, UART_STOPBITS_1,

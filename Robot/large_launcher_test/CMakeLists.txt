@@ -36,6 +36,10 @@ target_sources(large_launcher_test
         # === Gimbal 模块 (Pitch + Yaw 双轴云台) ===
         Gimbal/pyro_gimbal.cpp
 
+        # === Communication 模块 (自瞄通信) ===
+        Communication/pyro_autoaim_drv.cpp
+        Communication/pyro_autoaim_com.cpp
+
         # === 顶层入口 ===
         pyro_mission_planer.cpp
         pyro_init_thread.cpp
@@ -47,6 +51,7 @@ target_include_directories(large_launcher_test
         ${CMAKE_CURRENT_SOURCE_DIR}/Booster
         ${CMAKE_CURRENT_SOURCE_DIR}/Gimbal
         ${CMAKE_CURRENT_SOURCE_DIR}/Application
+        ${CMAKE_CURRENT_SOURCE_DIR}/Communication
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
@@ -55,6 +60,7 @@ target_compile_definitions(PYRo PUBLIC
         DR16_UART=PYRO_UART5
         VT03_UART=PYRO_UART1
         REFEREE_UART=PYRO_UART1
+        AUTOAIM_UART=PYRO_UART7
         JCOM_DEBUG_PORT=PYRO_UART10
 )
 
